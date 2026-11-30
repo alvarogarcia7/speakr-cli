@@ -23,6 +23,8 @@ from .config import (
     load_app_config,
     load_folder_config,
 )
+from . import download as downloads
+from .download import STATUSES, SelectionError
 from .state import State
 from .sync import Syncer
 
@@ -145,6 +147,68 @@ def cmd_retranscribe(app: AppConfig, client: SpeakrClient, state: State, files: 
     return 0 if ok else 1
 
 
+def _folder_id(value: str) -> int | str:
+    if value == "none":
+        return value
+    try:
+        return int(value)
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError('folder id must be an integer, or "none"') from exc
+
+
+def cmd_download(app: AppConfig, args: argparse.Namespace) -> int:
+    """Download transcripts for a selection. Reads the selection from a job folder (--job), then
+    applies the command-line flags over it. Does not upload, sync or touch the state file."""
+    job_data: dict = {}
+    job_transforms: list = []
+    job_show_timestamps = True
+    job_dir: Path | None = None
+    where = "command line"
+    if args.job:
+        job = load_folder_config(args.job.expanduser().resolve())
+        job_data, job_transforms, job_show_timestamps = job.download, job.transforms, job.show_timestamps
+        job_dir, where = job.path, str(job.config_file)
+
+    overrides: dict = {}
+    if args.folder_id is not None:
+        overrides["folder_id"] = args.folder_id
+    if args.all_folders:
+        overrides["all_folders"] = True
+    if args.tag_ids:
+        overrides["tag_ids"] = args.tag_ids
+    if args.include_children:
+        overrides["include_children"] = True
+    for key in ("status", "date_from", "date_to", "date_field"):
+        if getattr(args, key) is not None:
+            overrides[key] = getattr(args, key)
+    if "folder_id" in overrides and "all_folders" in overrides:
+        raise SelectionError("command line: folder_id and all_folders cannot both be set")
+    merged = {**job_data, **overrides}
+    # the job folder's folder/all-folders choice gives way to the one given on the command line
+    if "folder_id" in overrides:
+        merged.pop("all_folders", None)
+    if "all_folders" in overrides:
+        merged.pop("folder_id", None)
+    selection = downloads.selection_from_mapping(merged, where=where)
+
+    if args.dest:
+        dest = args.dest.expanduser().resolve()
+    elif job_dir is not None:
+        dest = job_dir / (selection.destination or "downloads")
+    else:
+        dest = Path("speakr-downloads").resolve()
+
+    client = _login(app)
+    written, failed = downloads.download(
+        client, selection, dest, app.server.url, job_transforms, job_show_timestamps
+    )
+    print(f"downloaded {written} transcript(s) to {dest} (index: {dest / 'downloads.md'})")
+    if failed:
+        print(f"{failed} recording(s) could not be downloaded; see downloads.md", file=sys.stderr)
+        return 1
+    return 0
+
+
 def cmd_init_config(path: Path) -> int:
     if path.exists():
         print(f"{path} already exists; not changed", file=sys.stderr)
@@ -182,6 +246,19 @@ def build_parser() -> argparse.ArgumentParser:
     run = sub.add_parser("run", help="send new files once; wait for their transcripts")
     run.add_argument("--no-wait", action="store_true", help="do not wait for the jobs to finish")
     sub.add_parser("watch", help="repeat every refresh_seconds")
+    dl = sub.add_parser("download", help="download transcripts for a selection; nothing else is done")
+    dl.add_argument("--job", type=Path, help="job folder: its .speakr-sync.yaml download section is used, flags override it")
+    dl.add_argument("--folder-id", type=_folder_id, help='folder id, or "none" for recordings in no folder')
+    dl.add_argument("--all-folders", action="store_true", default=None, help="recordings in every folder")
+    dl.add_argument("--tag-id", type=int, action="append", dest="tag_ids",
+                    help="tag id; repeat to select recordings with any of several tags")
+    dl.add_argument("--include-children", action="store_true", default=None,
+                    help="with --folder-id: also recordings in its subfolders")
+    dl.add_argument("--status", choices=sorted(STATUSES), default=None, help="default: completed")
+    dl.add_argument("--date-from", default=None, help="ISO date; with --date-field")
+    dl.add_argument("--date-to", default=None, help="ISO date; a date alone includes that whole day")
+    dl.add_argument("--date-field", choices=["created_at", "meeting_date"], default=None)
+    dl.add_argument("--dest", type=Path, help="where to write (default: <job>/downloads, or ./speakr-downloads)")
     sub.add_parser("status", help="list the files and their state")
     sub.add_parser("rerender", help="rebuild transcripts from the stored JSON with the current transforms")
     retr = sub.add_parser("retranscribe", help="ask Speakr to transcribe finished files again, then rewrite them")
@@ -208,6 +285,8 @@ def main(argv: list[str] | None = None) -> int:
             return cmd_init_folder(args.folder.expanduser().resolve())
 
         app = load_app_config(args.config)
+        if args.command == "download":  # no state file, no folder checks: download only
+            return cmd_download(app, args)
         state = State(app.state_file)
         try:
             if args.command == "status":
@@ -229,7 +308,7 @@ def main(argv: list[str] | None = None) -> int:
     except KeyboardInterrupt:
         print("\nstopped", file=sys.stderr)
         return 130
-    except (ConfigError, auth.AuthError, SpeakrError) as exc:
+    except (ConfigError, auth.AuthError, SpeakrError, SelectionError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 1
     return 2  # pragma: no cover

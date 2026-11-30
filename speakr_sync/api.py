@@ -89,6 +89,21 @@ class SpeakrClient:
             raise SpeakrError(f"upload {path.name}: no recording id in the response: {body}")
         return int(body["id"])
 
+    def list_recordings(self, params: dict[str, Any]) -> list[dict[str, Any]]:
+        """GET /api/v1/recordings with the given filters, all pages (100 per page)."""
+        rows: list[dict[str, Any]] = []
+        page = 1
+        while True:
+            query = {**params, "page": page, "per_page": 100}
+            body = self._json(
+                self._request("GET", "/api/v1/recordings", lambda q=query: {"params": q}),
+                "list recordings",
+            )
+            rows += body.get("recordings") or []
+            if not (body.get("pagination") or {}).get("has_next"):
+                return rows
+            page += 1
+
     def transcribe(self, recording_id: int, body: dict[str, Any]) -> None:
         """POST /api/v1/recordings/{id}/transcribe (scope "process"): transcribe again."""
         resp = self._request("POST", f"/api/v1/recordings/{recording_id}/transcribe", lambda: {"json": body})

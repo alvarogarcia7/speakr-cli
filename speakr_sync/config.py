@@ -26,7 +26,12 @@ SERVER_KEYS = {"url", "username", "ca_bundle", "verify_tls", "api_token_env"}
 FOLDER_KEYS = {
     "language", "transcription_model", "hotwords", "initial_prompt", "min_speakers",
     "max_speakers", "attributes", "extensions", "output_dir", "transforms", "show_timestamps",
-    "apple_transcript",
+    "apple_transcript", "download",
+}
+# Keys of the "download" section (a job folder): see speakr_sync/download.py
+DOWNLOAD_KEYS = {
+    "folder_id", "all_folders", "tag_ids", "include_children", "status",
+    "date_from", "date_to", "date_field", "destination",
 }
 # Fields of the Speakr upload form that the folder config may set (see POST /api/v1/recordings/upload)
 ATTRIBUTE_KEYS = {"title", "participants", "notes", "folder_id", "tag_ids", "meeting_date"}
@@ -60,6 +65,7 @@ class FolderConfig:
     transforms: list[TransformSpec] = field(default_factory=list)
     show_timestamps: bool = True
     apple_transcript: bool = False  # add the Apple Voice Memos transcript to the job report
+    download: dict[str, Any] = field(default_factory=dict)  # saved selection for `speakr-sync download --job`
     config_file: Path | None = None
 
     @property
@@ -203,6 +209,7 @@ def load_folder_config(folder: Path) -> FolderConfig:
         transforms=transforms,
         show_timestamps=bool(raw.get("show_timestamps", True)),
         apple_transcript=bool(raw.get("apple_transcript", False)),
+        download=dict(_check_keys(raw.get("download"), DOWNLOAD_KEYS, f"{cfg_path}: download")),
         config_file=cfg_path,
     )
 

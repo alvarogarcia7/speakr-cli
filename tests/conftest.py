@@ -1,6 +1,7 @@
 """A fake Authelia + Speakr server on 127.0.0.1, enough for an end-to-end run."""
 
 import json
+import re
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
@@ -12,6 +13,16 @@ TOKEN = "test-token"
 PASSWORD = "pw"
 
 
+def default_library():
+    """Recordings the list endpoint returns (recording 7 is also the one the upload tests create)."""
+    return [
+        {"id": 7, "title": "Team sync", "status": "COMPLETED", "folder_id": 3, "tag_ids": [1]},
+        {"id": 8, "title": "Client call", "status": "COMPLETED", "folder_id": 4, "tag_ids": [2]},
+        {"id": 9, "title": "Loose memo", "status": "COMPLETED", "folder_id": None, "tag_ids": [1]},
+        {"id": 10, "title": "Still running", "status": "PROCESSING", "folder_id": 3, "tag_ids": [1]},
+    ]
+
+
 class FakeServer(BaseHTTPRequestHandler):
     uploads: list = []          # (filename, idempotency_key)
     job_status = "COMPLETED"
@@ -20,6 +31,7 @@ class FakeServer(BaseHTTPRequestHandler):
     transcript_text = ["Hello team", "Let us start"]
     removed = False             # when True, recording 7 shows up as deleted in the change feed
     transcribe_bodies: list = []  # bodies of POST .../transcribe calls
+    library: list = default_library()  # GET /api/v1/recordings filters over this list
 
     def log_message(self, *args):  # keep test output quiet
         pass
@@ -37,6 +49,35 @@ class FakeServer(BaseHTTPRequestHandler):
     def _authed(self):
         return COOKIE in (self.headers.get("Cookie") or "") and \
             self.headers.get("Authorization") == f"Bearer {TOKEN}"
+
+    def _list_recordings(self, params):
+        def value(key, default=None):
+            return params.get(key, [default])[0]
+
+        rows = []
+        for rec in FakeServer.library:
+            if value("status", "all") not in ("all", rec["status"].lower()):
+                continue
+            if "folder_id" in params:
+                want = value("folder_id")
+                if (want == "none") != (rec["folder_id"] is None):
+                    continue
+                if want != "none" and int(want) != rec["folder_id"]:
+                    continue
+            if "tag_id" in params and int(value("tag_id")) not in rec["tag_ids"]:
+                continue
+            folder = None if rec["folder_id"] is None else {"id": rec["folder_id"], "name": f"Folder {rec['folder_id']}"}
+            rows.append({
+                "id": rec["id"], "title": rec["title"], "status": rec["status"],
+                "folder_id": rec["folder_id"], "folder": folder,
+                "tags": [{"id": t, "name": f"Tag {t}"} for t in rec["tag_ids"]],
+                "meeting_date": "2026-11-27T09:00:00", "created_at": "2026-11-27T09:00:00",
+            })
+        page, per = int(value("page", 1)), int(value("per_page", 25))
+        chunk = rows[(page - 1) * per: page * per]
+        return self._send(200, {"recordings": chunk, "pagination": {
+            "page": page, "per_page": per, "total": len(rows),
+            "total_pages": max(1, -(-len(rows) // per)), "has_next": page * per < len(rows), "has_prev": page > 1}})
 
     def do_POST(self):
         length = int(self.headers.get("Content-Length") or 0)
@@ -84,6 +125,15 @@ class FakeServer(BaseHTTPRequestHandler):
                 changes.append({"type": "upsert", "recording": {
                     "id": 7, "title": "Team sync", "updated_at": f"2026-11-27T10:00:0{FakeServer.version}.000000Z"}})
             return self._send(200, {"changes": changes, "next_cursor": str(FakeServer.version), "has_more": False})
+        if url.path == "/api/v1/recordings":
+            return self._list_recordings(parse_qs(url.query))
+        match = re.fullmatch(r"/api/v1/recordings/(\d+)/transcript", url.path)
+        if match:
+            rid = int(match.group(1))
+            texts = FakeServer.transcript_text if rid == 7 else [f"Text of recording {rid}"]
+            return self._send(200, {"format": "json", "kind": "segments", "duration": 1.0, "segments": [
+                {"index": i, "speaker": "Alice", "speaker_label": "SPEAKER_00", "text": text,
+                 "start_time": 2.0 * i, "end_time": 2.0 * i + 2.0} for i, text in enumerate(texts)]})
         if self.path.endswith("/status"):
             return self._send(200, {"status": FakeServer.job_status, "stage": "transcription"})
         if self.path.startswith("/api/v1/recordings/7/transcript"):
@@ -108,6 +158,7 @@ def fake_server():
     FakeServer.transcript_text = ["Hello team", "Let us start"]
     FakeServer.removed = False
     FakeServer.transcribe_bodies = []
+    FakeServer.library = default_library()
     httpd = ThreadingHTTPServer(("127.0.0.1", 0), FakeServer)
     thread = threading.Thread(target=httpd.serve_forever, daemon=True)
     thread.start()

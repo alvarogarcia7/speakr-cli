@@ -7,6 +7,9 @@
 #   make status                  list the files and their state
 #   make rerender                rebuild transcripts from the stored JSON
 #   make retranscribe FILE=name  ask Speakr to transcribe a finished file again (ALL=1 for every file)
+#   make download JOB=dir        download transcripts using the job folder's download: section
+#   make download DOWNLOAD_ARGS="--folder-id 3"   download without a job folder (flags as in speakr-sync download --help)
+#   make build                   build the wheel and source package into dist/
 #   make init-config             write an example global config (~/.config/speakr-sync/config.yaml)
 #   make init-folder FOLDER=dir  write an example .speakr-sync.yaml into a folder
 #
@@ -20,12 +23,14 @@ CONFIG ?=
 FOLDER ?=
 FILE   ?=
 ALL    ?=
+JOB    ?=
+DOWNLOAD_ARGS ?=
 
 # Pass --config only when CONFIG is set; otherwise speakr-sync uses its default path
 CONFIG_ARG := $(if $(CONFIG),--config $(CONFIG),)
 
 .DEFAULT_GOAL := help
-.PHONY: help install test check run watch status rerender retranscribe init-config init-folder clean
+.PHONY: help install test check run watch status rerender retranscribe download build init-config init-folder clean
 
 help: ## List the tasks
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  %-14s %s\n", $$1, $$2}'
@@ -63,10 +68,16 @@ retranscribe: install ## Ask Speakr to transcribe FILE=name again (or ALL=1)
 	@test -n "$(FILE)$(ALL)" || { echo "usage: make retranscribe FILE=name.m4a   or   make retranscribe ALL=1"; exit 1; }
 	$(BIN)/speakr-sync $(CONFIG_ARG) retranscribe $(if $(ALL),--all,) $(FILE)
 
+download: install ## Download transcripts for a selection (JOB=dir and/or DOWNLOAD_ARGS="...")
+	$(BIN)/speakr-sync $(CONFIG_ARG) download $(if $(JOB),--job "$(JOB)",) $(DOWNLOAD_ARGS)
+
+build: install ## Build the wheel and source package into dist/
+	uv build --quiet --out-dir dist
+
 init-folder: install ## Write an example .speakr-sync.yaml into FOLDER=dir
 	@test -n "$(FOLDER)" || { echo "usage: make init-folder FOLDER=path/to/folder"; exit 1; }
 	$(BIN)/speakr-sync init-folder "$(FOLDER)"
 
 clean: ## Remove the venv, caches and build output
-	rm -rf $(VENV) build *.egg-info .pytest_cache
+	rm -rf $(VENV) build dist *.egg-info .pytest_cache
 	find . -name __pycache__ -prune -exec rm -rf {} +

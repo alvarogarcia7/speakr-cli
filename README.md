@@ -16,7 +16,7 @@ make install        # creates .venv with uv and installs speakr-sync with the te
 Without make: `uv venv .venv && uv pip install --python .venv/bin/python -e ".[test]"`.
 
 Every task in the Makefile runs from `.venv` (`make help` lists them): `make check`, `make run`,
-`make watch`, `make status`, `make rerender`, `make test`, `make clean`.
+`make watch`, `make status`, `make rerender`, `make download`, `make test`, `make build`, `make clean`.
 
 ## Set up
 
@@ -103,6 +103,52 @@ Open a finished recording in Speakr, edit the transcript (fix text, rename speak
 feed (`GET /api/v1/recordings/changes`) with a cursor kept in the state file, so it only fetches
 recordings that changed. Edits never cause a new upload. Recordings deleted on the server are marked
 `removed` in the state file, and their local files are kept and not sent again.
+
+## Download only
+
+`speakr-sync download` fetches transcripts from Speakr and writes them to a folder. It doesn't upload,
+process, sync, or read the state file, so it can't change what the other commands have sent.
+
+Selecting recordings uses the names of the Speakr API:
+
+| Flag | Meaning |
+|---|---|
+| `--folder-id ID` | recordings in one folder; `none` for recordings in no folder |
+| `--include-children` | with `--folder-id`: also recordings in its subfolders |
+| `--all-folders` | recordings in every folder |
+| `--tag-id ID` | recordings with this tag; repeat to take any of several tags |
+| `--status` | `completed` (default), `all`, `pending`, `processing`, `failed` |
+| `--date-from`, `--date-to`, `--date-field` | `created_at` (default) or `meeting_date` |
+| `--dest DIR` | where to write (default `./speakr-downloads`) |
+
+```bash
+speakr-sync download --folder-id 3
+speakr-sync download --all-folders --dest ~/Downloads/speakr
+speakr-sync download --tag-id 1 --tag-id 2
+```
+
+**Job folders.** A job is a folder whose `.speakr-sync.yaml` has a `download:` section. Run it again
+later without repeating the flags:
+
+```yaml
+download:
+  tag_ids: [1]
+  status: completed
+  destination: exports   # relative to the job folder; default: downloads
+```
+
+```bash
+speakr-sync download --job ~/Jobs/weekly
+speakr-sync download --job ~/Jobs/weekly --tag-id 2   # a flag replaces the job's value for that key
+```
+
+From the repo root, `make cli-download JOB=~/Jobs/weekly` or
+`make cli-download DOWNLOAD_ARGS="--folder-id 3"` does the same. Credentials come from the same
+place as the other commands: `SPEAKR_API_TOKEN` and `SPEAKR_PASSWORD` (or the prompt).
+
+Each run writes `<id> - <title>.transcript.md` (with the folder's transforms, for a job), the raw JSON
+in `raw/<id>.json`, and `downloads.md`, an index with a link to each recording on the server. Running
+again overwrites the files of the same recordings.
 
 ## Output
 
