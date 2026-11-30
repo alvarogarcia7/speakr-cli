@@ -250,7 +250,7 @@ def build_parser() -> argparse.ArgumentParser:
     dl.add_argument("--job", type=Path, help="job folder: its .speakr-sync.yaml download section is used, flags override it")
     dl.add_argument("--folder-id", type=_folder_id, help='folder id, or "none" for recordings in no folder')
     dl.add_argument("--all-folders", action="store_true", default=None, help="recordings in every folder")
-    dl.add_argument("--tag-id", type=int, action="append", dest="tag_ids",
+    dl.add_argument("--tag-id", type=int, action="append", dest="tag_ids", metavar="ID",
                     help="tag id; repeat to select recordings with any of several tags")
     dl.add_argument("--include-children", action="store_true", default=None,
                     help="with --folder-id: also recordings in its subfolders")
