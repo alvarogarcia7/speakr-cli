@@ -1,5 +1,7 @@
 # speakr-sync
 
+Client for a Speakr server. The server itself (Docker Compose, Caddy, Authelia, WhisperX) lives in the separate `speakr-deployment` repository.
+
 Command line client for the Speakr server in this repo. It sends new audio and video files from
 local folders to Speakr, waits for the transcription, and writes Markdown next to the audio.
 
@@ -8,7 +10,7 @@ local folders to Speakr, waits for the transcription, and writes Markdown next t
 Needs [uv](https://docs.astral.sh/uv/) and Python 3.10 or newer. uv creates the virtual environment.
 
 ```bash
-cd cli
+cd speakr-sync
 make install        # creates .venv with uv and installs speakr-sync with the test tools
 . .venv/bin/activate  # optional: makes `speakr-sync` available directly
 ```
@@ -25,7 +27,7 @@ Every task in the Makefile runs from `.venv` (`make help` lists them): `make che
    speakr-sync init-config            # writes ~/.config/speakr-sync/config.yaml
    ```
    Set `server.url` to the `PUBLIC_URL` from the server's `.env`. For the local CA, copy
-   `caddy/certs/ca.crt` from the server and set `server.ca_bundle`.
+   `caddy/certs/ca.crt` from the server (the deployment repository, `speakr-deployment`) and set `server.ca_bundle`.
 2. Create a Speakr API token in Speakr (API tokens page) and export it:
    ```bash
    export SPEAKR_API_TOKEN=...      # name set by server.api_token_env
