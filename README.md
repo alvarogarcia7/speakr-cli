@@ -55,6 +55,7 @@ Every task in the Makefile runs from `.venv` (`make help` lists them): `make che
 | `speakr-sync status` | Lists every file the client knows, its status and its report |
 | `speakr-sync rerender` | Rebuilds the transcripts from the stored JSON with the current `transforms` (no server needed) |
 | `speakr-sync retranscribe FILE…` | Asks Speakr to transcribe finished files again with the folder's current settings, waits, rewrites the outputs. `--all` for every finished file |
+| `speakr-sync download-all-folders --dest DIR` | Downloads every completed recording into `DIR/Parent/Child/` folders that mirror the Speakr folders (`Unfiled/` for recordings in no folder). Each folder gets a `downloads.md` index. Files edited on disk are not overwritten. `make download-all-folders DEST=DIR` runs it |
 
 Add `--config FILE` to use another global config, and `-v` for debug messages.
 

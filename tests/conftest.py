@@ -23,6 +23,16 @@ def default_library():
     ]
 
 
+def default_folders():
+    """GET /api/v1/folders: a tree (Work > Meetings, Work > Client Calls) and a top-level Client Calls."""
+    return [
+        {"id": 3, "name": "Work", "parent_id": None},
+        {"id": 4, "name": "Client Calls", "parent_id": None},
+        {"id": 5, "name": "Meetings", "parent_id": 3},
+        {"id": 6, "name": "Client Calls", "parent_id": 3},
+    ]
+
+
 class FakeServer(BaseHTTPRequestHandler):
     uploads: list = []          # (filename, idempotency_key)
     job_status = "COMPLETED"
@@ -32,6 +42,8 @@ class FakeServer(BaseHTTPRequestHandler):
     removed = False             # when True, recording 7 shows up as deleted in the change feed
     transcribe_bodies: list = []  # bodies of POST .../transcribe calls
     library: list = default_library()  # GET /api/v1/recordings filters over this list
+    folders: list = default_folders()  # GET /api/v1/folders
+    broken: set = set()         # recording ids whose transcript fails (HTTP 500)
 
     def log_message(self, *args):  # keep test output quiet
         pass
@@ -66,7 +78,8 @@ class FakeServer(BaseHTTPRequestHandler):
                     continue
             if "tag_id" in params and int(value("tag_id")) not in rec["tag_ids"]:
                 continue
-            folder = None if rec["folder_id"] is None else {"id": rec["folder_id"], "name": f"Folder {rec['folder_id']}"}
+            folder = None if rec["folder_id"] is None else {
+                "id": rec["folder_id"], "name": next((f["name"] for f in FakeServer.folders if f["id"] == rec["folder_id"]), "?")}
             rows.append({
                 "id": rec["id"], "title": rec["title"], "status": rec["status"],
                 "folder_id": rec["folder_id"], "folder": folder,
@@ -127,9 +140,13 @@ class FakeServer(BaseHTTPRequestHandler):
             return self._send(200, {"changes": changes, "next_cursor": str(FakeServer.version), "has_more": False})
         if url.path == "/api/v1/recordings":
             return self._list_recordings(parse_qs(url.query))
+        if self.path == "/api/v1/folders":
+            return self._send(200, FakeServer.folders)
         match = re.fullmatch(r"/api/v1/recordings/(\d+)/transcript", url.path)
         if match:
             rid = int(match.group(1))
+            if rid in FakeServer.broken:
+                return self._send(500, {"error": "transcript unavailable"})
             texts = FakeServer.transcript_text if rid == 7 else [f"Text of recording {rid}"]
             return self._send(200, {"format": "json", "kind": "segments", "duration": 1.0, "segments": [
                 {"index": i, "speaker": "Alice", "speaker_label": "SPEAKER_00", "text": text,
@@ -159,6 +176,8 @@ def fake_server():
     FakeServer.removed = False
     FakeServer.transcribe_bodies = []
     FakeServer.library = default_library()
+    FakeServer.folders = default_folders()
+    FakeServer.broken = set()
     httpd = ThreadingHTTPServer(("127.0.0.1", 0), FakeServer)
     thread = threading.Thread(target=httpd.serve_forever, daemon=True)
     thread.start()
