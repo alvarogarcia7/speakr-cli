@@ -24,6 +24,7 @@ from .config import (
     load_folder_config,
 )
 from . import download as downloads
+from . import folder_download
 from .download import STATUSES, SelectionError
 from .state import State
 from .sync import Syncer
@@ -209,6 +210,20 @@ def cmd_download(app: AppConfig, args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_download_all_folders(app: AppConfig, args: argparse.Namespace) -> int:
+    """Every completed recording, in a folder tree that mirrors Speakr's folders. Download only."""
+    dest = args.dest.expanduser().resolve()
+    client = _login(app)
+    summary = folder_download.download_all_folders(client, dest, app.server.url)
+    print(f"wrote {summary.written} transcript(s) to {dest} (each folder has a downloads.md index)")
+    for rel in summary.skipped:
+        print(f"skipped (edited on disk, not overwritten): {rel}")
+    if summary.failed:
+        print(f"{summary.failed} recording(s) could not be downloaded; see the downloads.md indexes", file=sys.stderr)
+        return 1
+    return 0
+
+
 def cmd_init_config(path: Path) -> int:
     if path.exists():
         print(f"{path} already exists; not changed", file=sys.stderr)
@@ -259,6 +274,9 @@ def build_parser() -> argparse.ArgumentParser:
     dl.add_argument("--date-to", default=None, help="ISO date; a date alone includes that whole day")
     dl.add_argument("--date-field", choices=["created_at", "meeting_date"], default=None)
     dl.add_argument("--dest", type=Path, help="where to write (default: <job>/downloads, or ./speakr-downloads)")
+    dla = sub.add_parser("download-all-folders",
+                         help="download every completed recording into a folder tree that mirrors Speakr's folders")
+    dla.add_argument("--dest", type=Path, required=True, help="the top directory of the tree")
     sub.add_parser("status", help="list the files and their state")
     sub.add_parser("rerender", help="rebuild transcripts from the stored JSON with the current transforms")
     retr = sub.add_parser("retranscribe", help="ask Speakr to transcribe finished files again, then rewrite them")
@@ -287,6 +305,8 @@ def main(argv: list[str] | None = None) -> int:
         app = load_app_config(args.config)
         if args.command == "download":  # no state file, no folder checks: download only
             return cmd_download(app, args)
+        if args.command == "download-all-folders":  # download only, like download
+            return cmd_download_all_folders(app, args)
         state = State(app.state_file)
         try:
             if args.command == "status":
