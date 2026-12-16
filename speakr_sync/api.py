@@ -53,7 +53,7 @@ class SpeakrClient:
             return resp
         return resp  # pragma: no cover - loop always returns
 
-    def _json(self, resp: requests.Response, what: str) -> dict[str, Any]:
+    def _json(self, resp: requests.Response, what: str) -> Any:
         if resp.status_code >= 400:
             raise SpeakrError(f"{what}: HTTP {resp.status_code} {resp.text[:300]}")
         try:
@@ -63,6 +63,10 @@ class SpeakrClient:
 
     def token_info(self) -> dict[str, Any]:
         return self._json(self._request("GET", "/api/v1/tokens/current"), "check token")
+
+    def folders(self) -> list[dict[str, Any]]:
+        """GET /api/v1/folders: the folders you can see, each with `id`, `name` and `parent_id` (null at the top)."""
+        return self._json(self._request("GET", "/api/v1/folders"), "list folders")
 
     def upload(self, path: Path, fields: dict[str, str], idempotency_key: str) -> int:
         """fields: form values from upload_fields(folder)."""
